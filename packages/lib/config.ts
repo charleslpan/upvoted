@@ -86,8 +86,8 @@ export const config: Config = ConfigSchema.parse({
     siteUrl: siteUrl(),
   },
   tts: {
-    // A Gemini API model id. Moving up to 'gemini-3.8-flash-tts' is a one-line change.
-    model: 'gemini-3.8-flash-lite-tts',
+    // A Gemini API model id; 'gemini-3.8-flash-lite-tts' is the cheaper option.
+    model: 'gemini-3.8-flash-tts',
     style:
       'A public-radio morning news show: a measured, warm, clear anchor and well-informed ' +
       'correspondents. Conversational but composed, with crisp diction, an unhurried pace of ' +
