@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 /**
  * The show's settings, validated at import so a typo fails fast rather than mid-run.
- * Model ids are Vercel AI Gateway ids (https://ai-gateway.vercel.sh/v1/models). The agent's own
- * model is set in agent/agent.ts, and its cast and style in agent/instructions.md.
+ * `tts.model` is a Gemini API model id (called with `GEMINI_API_KEY`). The writer's model
+ * is set in agent/run.ts, and its cast and style in agent/instructions.md.
  */
 
 function isTimeZone(value: string): boolean {
@@ -86,8 +86,8 @@ export const config: Config = ConfigSchema.parse({
     siteUrl: siteUrl(),
   },
   tts: {
-    // Moving up to 'google/gemini-3.8-flash-tts' is a one-line change.
-    model: 'google/gemini-3.8-flash-lite-tts',
+    // A Gemini API model id. Moving up to 'gemini-3.8-flash-tts' is a one-line change.
+    model: 'gemini-3.8-flash-lite-tts',
     style:
       'A public-radio morning news show: a measured, warm, clear anchor and well-informed ' +
       'correspondents. Conversational but composed, with crisp diction, an unhurried pace of ' +

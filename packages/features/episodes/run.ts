@@ -4,9 +4,9 @@ import { EpisodeDateSchema } from '@upvoted/types';
 import { findEpisode } from './publish';
 
 /**
- * When to start the agent on an episode. The manual trigger and the daily schedule both come
- * through here, so a date that's already published never starts a session (and never spends a
- * token) unless `force` asks to make it again.
+ * When to start an episode run. The manual trigger and the daily schedule both come through
+ * here, so a date that's already published never starts a run (and never spends a token) unless
+ * `force` asks to make it again.
  */
 
 export interface EpisodeRun {
@@ -14,19 +14,19 @@ export interface EpisodeRun {
   force: boolean;
 }
 
-/** Starts an agent session for the run and returns its id. */
-export type StartSession = (run: EpisodeRun) => Promise<string>;
+/** Starts a run (in production, a Vercel Sandbox: see sandbox.ts) and returns its id. */
+export type StartRun = (run: EpisodeRun) => Promise<string>;
 
 export type RunResult =
-  | (EpisodeRun & { status: 'started'; sessionId: string })
+  | (EpisodeRun & { status: 'started'; runId: string })
   | (EpisodeRun & { status: 'already published' });
 
-/** Starts a session for `run`, unless its date is published and `force` is off. */
-export async function startEpisode(run: EpisodeRun, start: StartSession): Promise<RunResult> {
+/** Starts a run for `run`, unless its date is published and `force` is off. */
+export async function startEpisode(run: EpisodeRun, start: StartRun): Promise<RunResult> {
   if (!run.force && (await findEpisode(run.date)) !== null) {
     return { ...run, status: 'already published' };
   }
-  return { ...run, status: 'started', sessionId: await start(run) };
+  return { ...run, status: 'started', runId: await start(run) };
 }
 
 /**
@@ -35,14 +35,11 @@ export async function startEpisode(run: EpisodeRun, start: StartSession): Promis
  */
 export async function handleRunRequest(
   request: Request,
-  start: StartSession,
+  start: StartRun,
   now = new Date(),
 ): Promise<Response> {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return Response.json({ error: 'CRON_SECRET is not set' }, { status: 503 });
-  if (!sameSecret(request.headers.get('authorization') ?? '', `Bearer ${secret}`)) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = checkAuth(request);
+  if (denied) return denied;
 
   const params = new URL(request.url).searchParams;
   const date = params.get('date') ?? episodeDate(now);
@@ -59,16 +56,34 @@ export async function handleRunRequest(
 }
 
 /** The daily schedule: today's episode (in the show's time zone), unless it's published. */
-export function runScheduled(start: StartSession, now = new Date()): Promise<RunResult> {
+export function runScheduled(start: StartRun, now = new Date()): Promise<RunResult> {
   return startEpisode({ date: episodeDate(now), force: false }, start);
 }
 
-/** The message that starts the agent on an episode. */
-export function episodePrompt({ date, force }: EpisodeRun): string {
-  return (
-    `Produce the Upvoted episode for ${date}.` +
-    (force ? ' It was published before; this run makes it again and replaces it.' : '')
-  );
+/**
+ * The daily Cron Job, `GET /api/cron/daily-episode`: Vercel Cron sends
+ * `Authorization: Bearer $CRON_SECRET`, and the run is `runScheduled`'s.
+ */
+export async function handleScheduledRequest(
+  request: Request,
+  start: StartRun,
+  now = new Date(),
+): Promise<Response> {
+  const denied = checkAuth(request);
+  if (denied) return denied;
+  const result = await runScheduled(start, now);
+  console.log(`daily episode: ${JSON.stringify(result)}`);
+  return Response.json(result);
+}
+
+/** An error response unless the request carries `Bearer $CRON_SECRET`. */
+function checkAuth(request: Request): Response | null {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return Response.json({ error: 'CRON_SECRET is not set' }, { status: 503 });
+  if (!sameSecret(request.headers.get('authorization') ?? '', `Bearer ${secret}`)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  return null;
 }
 
 function sameSecret(given: string, expected: string): boolean {

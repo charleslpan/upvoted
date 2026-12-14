@@ -20,7 +20,7 @@ const host = config.cast.host.name;
 /**
  * Word budgets for a 12-minute episode. Gemini's pace varies from about 150 to 180 words a
  * minute, so they leave headroom: 1,672 words came out at 9:22 on Nov 3. Each part's range, and a
- * floor for the whole script; check_script rejects a draft outside them.
+ * floor for the whole script; checkScript rejects a draft outside them.
  */
 export const WORD_BUDGET = {
   intro: { min: 70, max: 110 },
@@ -29,7 +29,7 @@ export const WORD_BUDGET = {
   totalMin: 1_900,
 } as const;
 
-/** The stories `get_top_stories` picked for an episode, biggest first. */
+/** The stories picked for an episode (`selectStories`), biggest first. */
 export interface Selection {
   date: string;
   ids: number[];
@@ -37,19 +37,18 @@ export interface Selection {
 
 /**
  * What's wrong with a draft, as sentences the agent can act on. Empty when it's ready to
- * publish. `selection` is what `get_top_stories` returned in this session, or null if it wasn't
- * called.
+ * publish. `selection` is the episode's picked stories, or null if none were picked.
  */
 export function checkScript(
   draft: unknown,
   storyIds: number[],
   selection: Selection | null,
 ): string[] {
-  if (!selection) return ['Call get_top_stories for the episode date before checking a script.'];
+  if (!selection) return ['No stories were picked for this episode, so no script can pass.'];
   const problems: string[] = [];
   if (storyIds.join() !== selection.ids.join()) {
     problems.push(
-      `storyIds must be exactly the stories get_top_stories returned, in its order: ` +
+      `storyIds must be exactly the episode's three stories, in the running order: ` +
         `[${selection.ids.join(', ')}], not [${storyIds.join(', ')}].`,
     );
   }

@@ -1,5 +1,6 @@
+import { APICallError } from 'ai';
 import { MockSpeechModelV4 } from 'ai/test';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeAdapter } from './fake';
 import { geminiAdapter, geminiSpeechOptions } from './gemini';
 import { dialogueRequest } from './speech';
@@ -30,21 +31,77 @@ describe('geminiSpeechOptions', () => {
   });
 });
 
+function failure(statusCode: number) {
+  return new APICallError({
+    message: `HTTP ${statusCode}`,
+    url: 'https://generativelanguage.googleapis.com',
+    requestBodyValues: {},
+    statusCode,
+    isRetryable: true,
+  });
+}
+
+/** A model that fails with each status in `failures`, in order, then answers `wav`. */
+function flakyModel(wav: Uint8Array, failures: number[]) {
+  let calls = 0;
+  const model = new MockSpeechModelV4({
+    modelId: 'gemini-3.8-flash-lite-tts',
+    doGenerate: async () => {
+      const status = failures[calls++];
+      if (status !== undefined) throw failure(status);
+      return {
+        audio: wav,
+        warnings: [],
+        response: { timestamp: new Date(), modelId: 'gemini-3.8-flash-lite-tts' },
+      };
+    },
+  });
+  return { model, calls: () => calls };
+}
+
 describe('geminiAdapter', () => {
+  const request = dialogueRequest([maya], [{ speaker: 'Maya', text: 'Hi' }]);
+
+  it('retries a rate-limited call', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wav = await fakeAdapter().synthesize(request, { timeoutMs: 1_000 });
+    const flaky = flakyModel(wav, [429]);
+    const audio = await geminiAdapter(flaky.model, { minIntervalMs: 0 }).synthesize(request, {
+      timeoutMs: 1_000,
+    });
+    expect(Buffer.from(audio)).toEqual(Buffer.from(wav));
+    expect(flaky.calls()).toBe(2);
+  });
+
+  it('gives up after a few 429s, and never retries another error', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wav = await fakeAdapter().synthesize(request, { timeoutMs: 1_000 });
+    const limited = flakyModel(wav, [429, 429, 429, 429]);
+    const adapter = geminiAdapter(limited.model, { minIntervalMs: 0 });
+    await expect(adapter.synthesize(request, { timeoutMs: 1_000 })).rejects.toThrow();
+    expect(limited.calls()).toBe(3);
+
+    const broken = flakyModel(wav, [500]);
+    await expect(
+      geminiAdapter(broken.model, { minIntervalMs: 0 }).synthesize(request, { timeoutMs: 1_000 }),
+    ).rejects.toThrow();
+    expect(broken.calls()).toBe(1);
+  });
+
   it('sends a two-speaker request with turns, styles and the show-wide instructions', async () => {
     const wav = await fakeAdapter().synthesize(
       dialogueRequest([maya], [{ speaker: 'Maya', text: 'Hi' }]),
-      { abortSignal: AbortSignal.timeout(1_000) },
+      { timeoutMs: 1_000 },
     );
     const calls: Parameters<MockSpeechModelV4['doGenerate']>[0][] = [];
     const model = new MockSpeechModelV4({
-      modelId: 'google/gemini-3.8-flash-lite-tts',
+      modelId: 'gemini-3.8-flash-lite-tts',
       doGenerate: async (options) => {
         calls.push(options);
         return {
           audio: wav,
           warnings: [],
-          response: { timestamp: new Date(), modelId: 'google/gemini-3.8-flash-lite-tts' },
+          response: { timestamp: new Date(), modelId: 'gemini-3.8-flash-lite-tts' },
         };
       },
     });
@@ -56,8 +113,8 @@ describe('geminiAdapter', () => {
         { speaker: 'Theo', text: 'Big day.', style: 'serious and measured' },
       ],
     );
-    const audio = await geminiAdapter(model).synthesize(request, {
-      abortSignal: AbortSignal.timeout(1_000),
+    const audio = await geminiAdapter(model, { minIntervalMs: 0 }).synthesize(request, {
+      timeoutMs: 1_000,
     });
 
     expect(Buffer.from(audio)).toEqual(Buffer.from(wav));

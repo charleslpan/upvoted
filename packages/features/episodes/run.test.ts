@@ -2,14 +2,14 @@ import { keys } from '@upvoted/lib/storage';
 import type { EpisodeRecord } from '@upvoted/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { publishEpisode } from './publish';
-import { type EpisodeRun, handleRunRequest, runScheduled } from './run';
+import { type EpisodeRun, handleRunRequest, handleScheduledRequest, runScheduled } from './run';
 
 const URL = 'https://upvoted.dev/api/episode';
 
 let started: EpisodeRun[];
 const start = async (run: EpisodeRun) => {
   started.push(run);
-  return `session-${started.length}`;
+  return `sandbox-${started.length}`;
 };
 
 function call(url = URL, secret: string | null = 'shh', now?: Date): Promise<Response> {
@@ -57,7 +57,7 @@ describe('POST /api/episode', () => {
     expect(started).toEqual([]);
   });
 
-  it("starts a session for today's date in New York", async () => {
+  it("starts a run for today's date in New York", async () => {
     // 03:30 UTC on Nov 3 is still Nov 2 in New York.
     const response = await call(URL, 'shh', new Date('2026-11-03T03:30:00Z'));
     expect(response.status).toBe(202);
@@ -65,7 +65,7 @@ describe('POST /api/episode', () => {
       date: '2026-11-02',
       force: false,
       status: 'started',
-      sessionId: 'session-1',
+      runId: 'sandbox-1',
     });
     expect(started).toEqual([{ date: '2026-11-02', force: false }]);
   });
@@ -104,5 +104,31 @@ describe('the daily schedule', () => {
       status: 'already published',
     });
     expect(started).toEqual([]);
+  });
+});
+
+describe('GET /api/cron/daily-episode', () => {
+  const cron = (secret: string | null) =>
+    handleScheduledRequest(
+      new Request('https://upvoted.dev/api/cron/daily-episode', {
+        headers: secret === null ? undefined : { authorization: `Bearer ${secret}` },
+      }),
+      start,
+      new Date('2026-11-03T09:15:00Z'),
+    );
+
+  it('answers 401 without the secret, and starts nothing', async () => {
+    expect((await cron(null)).status).toBe(401);
+    expect((await cron('wrong')).status).toBe(401);
+    expect(started).toEqual([]);
+  });
+
+  it("starts today's episode", async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await (await cron('shh')).json()).toMatchObject({
+      date: '2026-11-03',
+      status: 'started',
+    });
+    expect(started).toEqual([{ date: '2026-11-03', force: false }]);
   });
 });

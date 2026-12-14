@@ -24,6 +24,4 @@ out/
 *.log
 coverage/
 
-# eve build output
-.eve/
 .output/

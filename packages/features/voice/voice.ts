@@ -6,14 +6,14 @@ import { dialogueRequest, type SpeechAdapter, segmentSpeakers, toTurn } from './
 import { countWords, estimateTokens, predictedSec, splitTurns } from './split';
 import { encodeWav, joinPcm, parseWav, pcmDurationSec } from './wav';
 
-/** The whole budget for one call, retries included, well inside Vercel's 300-second limit. */
+/** The budget for one request to the voice engine. */
 const CALL_TIMEOUT_MS = 240_000;
 /** Silence between two calls' audio within a segment, like a breath between turns. */
 const CHUNK_GAP_SEC = 0.3;
 /** Audio this far from what the word count predicts is worth a look (dropped or repeated lines). */
 const DURATION_WARN_RATIO = { low: 0.6, high: 1.7 };
 
-/** Gemini through AI Gateway, or tones when `UPVOTED_FAKE_VOICES=1`. */
+/** Gemini with `GEMINI_API_KEY`, or tones when `UPVOTED_FAKE_VOICES=1`. */
 export function defaultAdapter(): SpeechAdapter {
   return process.env.UPVOTED_FAKE_VOICES === '1' ? fakeAdapter() : geminiAdapter();
 }
@@ -23,8 +23,8 @@ export function defaultAdapter(): SpeechAdapter {
  * and one correspondent) and saves it as a WAV at `keys.segment(date, index)`. Returns the
  * storage key and the audio's length.
  *
- * A long segment is split at whole turns into calls under Gemini's per-call limits. The calls
- * run at once, and their audio is joined in order.
+ * A long segment is split at whole turns into calls under Gemini's per-call limits, and their
+ * audio is joined in order. The Gemini adapter paces its own calls (see gemini.ts).
  */
 export async function voiceSegment(
   date: string,
@@ -43,7 +43,7 @@ export async function voiceSegment(
     calls.map(async (callTurns, i) => {
       const started = performance.now();
       const wav = await adapter.synthesize(dialogueRequest(speakers, callTurns), {
-        abortSignal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        timeoutMs: CALL_TIMEOUT_MS,
       });
       const pcm = parseWav(wav);
       const durationSec = pcmDurationSec(pcm);

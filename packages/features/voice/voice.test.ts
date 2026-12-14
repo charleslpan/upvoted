@@ -68,7 +68,7 @@ describe('voiceSegment', () => {
       // As if Gemini dropped most of the lines: audio for the first turn only.
       synthesize: (
         request: Parameters<typeof fake.synthesize>[0],
-        options: { abortSignal: AbortSignal },
+        options: { timeoutMs: number },
       ) => fake.synthesize({ ...request, turns: request.turns.slice(0, 1) }, options),
     };
 
