@@ -78,7 +78,7 @@ describe('checkScript', () => {
     expect(checkScript(draft(), ids, selection)).toEqual([]);
   });
 
-  it('refuses before get_top_stories has picked the stories', () => {
+  it('refuses when no stories were picked', () => {
     expect(checkScript(draft(), ids, null)).toHaveLength(1);
   });
 

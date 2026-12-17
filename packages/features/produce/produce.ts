@@ -10,13 +10,26 @@ import {
 import { episodeRecord, publishEpisode } from '../episodes';
 import { buildScript, renderTranscript } from '../script';
 import { lookupStories } from '../stories';
-import { voiceSegment } from '../voice';
+import { mixEpisode, voiceSegment } from '../voice';
 
 /**
- * The stages of `publish_episode`, each small enough to be its own durable step: save the
- * script, voice each segment, then (after the mix) publish. They pass dates, indexes, storage
- * keys and contract types; the script travels through storage.
+ * Making an episode from a checked draft: save the script, voice each segment, mix, publish.
+ * The stages pass dates, indexes, storage keys and contract types; the script travels through
+ * storage, so `pnpm episode` can redo the audio from a saved script.
  */
+
+/**
+ * Saves, voices, mixes and publishes a draft `checkScript` passed. Nothing is published unless
+ * every stage before it succeeded.
+ */
+export async function produceEpisode(draft: ScriptDraft, storyIds: number[]) {
+  const saved = await saveScript(draft, storyIds);
+  const segmentKeys = await Promise.all(
+    Array.from({ length: saved.segmentCount }, (_, index) => voiceSavedSegment(saved.date, index)),
+  );
+  const audio = await mixEpisode(saved.date, segmentKeys);
+  return publishSaved(saved.date, saved.stories, audio);
+}
 
 /**
  * Looks up the stories on HN by id, finishes the draft with their links and show notes, and

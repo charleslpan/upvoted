@@ -1,11 +1,9 @@
-import { withEve } from 'eve/vercel';
-
 /**
- * The Vercel project, built from the repo root: the Next.js site in apps/web, plus the eve agent
- * in agent/, which withEve adds as its own service with its routes (/eve/v1/*) and its daily
- * schedules as Cron Jobs. POST /api/episode, the manual trigger, goes to the agent too.
+ * The Vercel project, built from the repo root: the Next.js site in apps/web as its one service.
+ * The site's routes also start episode runs (in a Vercel Sandbox each): the daily Cron Job below
+ * at 09:00 UTC and the manual trigger, POST /api/episode.
  */
-export default await withEve({
+export default {
   services: {
     web: {
       framework: 'nextjs',
@@ -13,8 +11,6 @@ export default await withEve({
       buildCommand: 'node node_modules/next/dist/bin/next build',
     },
   },
-  routes: [
-    { src: '^/api/episode$', destination: { type: 'service', service: 'eve' } },
-    { src: '^(.*)$', destination: { type: 'service', service: 'web' } },
-  ],
-});
+  routes: [{ src: '^(.*)$', destination: { type: 'service', service: 'web' } }],
+  crons: [{ path: '/api/cron/daily-episode', schedule: '0 9 * * *' }],
+};

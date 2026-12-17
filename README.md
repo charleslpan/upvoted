@@ -5,23 +5,24 @@ a host brings in a correspondent for each story, who explains what happened and 
 thread is arguing about. Listen at
 **[upvoted.dev](https://upvoted.dev)**, which plays the latest episode.
 
-It runs on Vercel as an [eve](https://vercel.com/docs/eve) agent (Functions, Workflows, Cron, Blob
-and AI Gateway). Claude writes the script, researching beyond the stories when it helps, and
+It runs on Vercel (Functions, Cron, Sandbox and Blob). Claude Code writes the script, on a Claude
+subscription through the Claude Agent SDK, researching beyond the stories when it helps, and
 Gemini voices it. Upvoted is not affiliated with Hacker News or Y Combinator.
 
 See [AGENTS.md](AGENTS.md) for the layout, the commands and the conventions.
 
 ## How it runs
 
-Every morning between 09:00 and 09:59 UTC (4–5am Eastern), the agent's schedule
-(`agent/schedules/daily-episode.ts`) starts a session for today's date in New York, unless that
-day's episode is already published, in which case it does nothing and spends nothing. The agent,
-whose job and style guide are in [`agent/instructions.md`](agent/instructions.md):
+Every morning between 09:00 and 09:59 UTC (4–5am Eastern), a Vercel Cron Job
+(`/api/cron/daily-episode`) starts a run for today's date in New York, unless that day's episode is
+already published, in which case it does nothing and spends nothing. Each run gets its own Vercel
+Sandbox, because writing takes longer than a function may run. There, `agent/run.ts`:
 
 1. picks the three biggest Hacker News stories of the 24 hours before 09:00 UTC,
-2. reads each article and the top of its comment thread, and searches the web when it helps,
-3. writes the script, checks it, and publishes it: the voices, the mix, and a new entry in
-   `index.json` in Blob, which the site reads.
+2. has Claude Code read each article and the top of its comment thread, and search the web when it
+   helps, following the job and style guide in [`agent/instructions.md`](agent/instructions.md),
+3. checks the script, then voices it, mixes it, and adds a new entry to `index.json` in Blob,
+   which the site reads.
 
 Run it by hand, or for another day:
 
@@ -32,22 +33,24 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://upvoted.dev/api/ep
 curl -X POST -H "Authorization: Bearer $CRON_SECRET" "https://upvoted.dev/api/episode?force=1"
 ```
 
-It answers `{ "date": "...", "force": false, "status": "started", "sessionId": "..." }`, or
-`"status": "already published"` when there was nothing to do. Follow the session in the Vercel
-dashboard under **Observability → Agent Runs**: every tool call, what the agent read, and the
-tokens it spent. On a preview deployment the same call writes only under `preview/` in Blob, so
+It answers `{ "date": "...", "force": false, "status": "started", "runId": "..." }`, where `runId`
+is the sandbox's name, or `"status": "already published"` when there was nothing to do. Follow the
+run in the Vercel dashboard's Sandboxes: its log shows every tool call, then the voicing, the mix
+and the publish. On a preview deployment the same call writes only under `preview/` in Blob, so
 it can't touch the live episode (previews are behind Vercel Authentication, so add a protection
 bypass header or use the dashboard's share link).
 
 ## One-time setup
 
-- **AI Gateway credits.** In the Vercel dashboard, open **AI Gateway**, add credits, and keep
-  auto top-up off so the balance caps spending. Each session also stops itself at about 500,000
-  new input tokens (`agent/agent.ts`).
-- **The Vercel project builds from the repo root** (Root Directory empty), where `vercel.ts`
-  composes the Next.js site and the agent. Use Node.js 24, which eve needs. The public Blob store
-  and `CRON_SECRET` are already set up. Deployments reach AI Gateway with Vercel's OIDC token, so
-  there are no provider keys to add.
+Add these in the Vercel project's Environment Variables, for Production and Preview:
+
+- **`CLAUDE_CODE_OAUTH_TOKEN`**: run `claude setup-token` on a machine with Claude Code, sign in
+  with the Claude account whose subscription should pay for the writing, and copy the token it
+  prints. It lasts a year.
+
+The public Blob store (`BLOB_READ_WRITE_TOKEN`) and `CRON_SECRET` are already set up. The project
+builds from the repo root (Root Directory empty), where `vercel.ts` configures the Next.js site and
+the Cron Job. Use Node.js 24. The voices go through AI Gateway (Gemini TTS), so it needs Gateway credits; the writing doesn't.
 
 ## Running locally
 
@@ -56,13 +59,13 @@ Node 24 and pnpm (`corepack enable`).
 ```sh
 pnpm install
 vercel link && vercel env pull     # writes .env.local, with VERCEL_ENV=development
-pnpm dev:agent                     # the agent, with eve's terminal UI
+pnpm produce                       # today's episode, end to end
+pnpm produce --date 2026-11-03 --force
 ```
 
-In the terminal UI, ask for an episode ("Produce the Upvoted episode for 2026-11-03"), or start a
-run the way production does with `curl -X POST -H "Authorization: Bearer $CRON_SECRET"
-http://localhost:2000/api/episode`. Because `vercel env pull` sets `VERCEL_ENV=development`, local
-runs read and write under `preview/`, never the live files.
+`pnpm produce` uses `CLAUDE_CODE_OAUTH_TOKEN` when it's set, or your own Claude Code login. Because
+`vercel env pull` sets `VERCEL_ENV=development`, local runs read and write under `preview/`, never
+the live files.
 
 `pnpm episode` redoes the audio of a saved script: it voices, mixes and publishes
 `episodes/<date>/script.json`, and with `UPVOTED_FAKE_VOICES=1` it uses tones instead of Gemini.
