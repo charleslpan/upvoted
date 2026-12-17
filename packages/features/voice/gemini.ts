@@ -1,15 +1,9 @@
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { config } from '@upvoted/lib/config';
-import { APICallError, generateSpeech, type SpeechModel } from 'ai';
+import { generateSpeech, type SpeechModel } from 'ai';
 import type { DialogueRequest, SpeechAdapter } from './speech';
 
-/**
- * Gemini's free tier allows about 3 TTS requests a minute and 10 a day per project, so calls go
- * one at a time, at least this far apart (retries included).
- */
-const MIN_CALL_INTERVAL_MS = 21_000;
-/** Retries after a 429 (rate limited), on top of the first attempt. Other errors fail at once. */
-const MAX_RATE_LIMIT_RETRIES = 2;
+/** Retries per call for transient errors (429s and 5xxs), on top of the first attempt. */
+const MAX_RETRIES = 3;
 
 /**
  * The `generateSpeech` options for a Gemini call, with the show-wide style as `instructions`.
@@ -56,63 +50,23 @@ export function geminiSpeechOptions(request: DialogueRequest) {
 }
 
 /**
- * Gemini TTS, called directly with a Google AI Studio key (`GEMINI_API_KEY`). Calls from every
- * segment share one queue: one request at a time, `MIN_CALL_INTERVAL_MS` apart, and only a 429
- * is retried, so an episode stays inside the free tier's per-minute and per-day limits.
+ * Gemini TTS through Vercel AI Gateway. A string model id goes to the gateway, which
+ * authenticates with Vercel's OIDC token when deployed and `AI_GATEWAY_API_KEY` locally.
  */
-export function geminiAdapter(
-  model: SpeechModel = defaultModel(),
-  { minIntervalMs = MIN_CALL_INTERVAL_MS } = {},
-): SpeechAdapter {
+export function geminiAdapter(model: SpeechModel = config.tts.model): SpeechAdapter {
   return {
     name: typeof model === 'string' ? model : model.modelId,
-    async synthesize(request, { timeoutMs }) {
-      const options = geminiSpeechOptions(request);
-      for (let attempt = 0; ; attempt++) {
-        try {
-          const result = await paced(minIntervalMs, () =>
-            generateSpeech({
-              model,
-              ...options,
-              maxRetries: 0,
-              abortSignal: AbortSignal.timeout(timeoutMs),
-            }),
-          );
-          for (const warning of result.warnings) {
-            console.warn(`  TTS warning: ${JSON.stringify(warning)}`);
-          }
-          return result.audio.uint8Array;
-        } catch (error) {
-          if (!isRateLimited(error) || attempt >= MAX_RATE_LIMIT_RETRIES) throw error;
-          console.warn(`  TTS rate limited (429), retry ${attempt + 1}/${MAX_RATE_LIMIT_RETRIES}`);
-        }
+    async synthesize(request, { abortSignal }) {
+      const result = await generateSpeech({
+        model,
+        ...geminiSpeechOptions(request),
+        maxRetries: MAX_RETRIES,
+        abortSignal,
+      });
+      for (const warning of result.warnings) {
+        console.warn(`  TTS warning: ${JSON.stringify(warning)}`);
       }
+      return result.audio.uint8Array;
     },
   };
-}
-
-function defaultModel(): SpeechModel {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) throw new Error('GEMINI_API_KEY is not set: get a key at aistudio.google.com');
-  return createGoogleGenerativeAI({ apiKey }).speech(config.tts.model);
-}
-
-function isRateLimited(error: unknown): boolean {
-  return APICallError.isInstance(error) && error.statusCode === 429;
-}
-
-/** The request queue and when its last request started, shared by every adapter in the process. */
-let queue: Promise<unknown> = Promise.resolve();
-let lastStart = Number.NEGATIVE_INFINITY;
-
-/** Runs `task` once every earlier one has finished and `intervalMs` has passed since it started. */
-function paced<T>(intervalMs: number, task: () => Promise<T>): Promise<T> {
-  const run = queue.then(async () => {
-    const wait = lastStart + intervalMs - Date.now();
-    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    lastStart = Date.now();
-    return task();
-  });
-  queue = run.catch(() => {});
-  return run;
 }

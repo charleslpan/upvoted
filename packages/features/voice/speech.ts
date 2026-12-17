@@ -24,11 +24,8 @@ export interface DialogueRequest {
 
 export interface SpeechAdapter {
   readonly name: string;
-  /**
-   * Voices the dialogue and returns it as a WAV file. `timeoutMs` bounds each request, counted
-   * from when it is sent, not from when it waits its turn behind other calls.
-   */
-  synthesize(request: DialogueRequest, options: { timeoutMs: number }): Promise<Uint8Array>;
+  /** Voices the dialogue and returns it as a WAV file. */
+  synthesize(request: DialogueRequest, options: { abortSignal: AbortSignal }): Promise<Uint8Array>;
 }
 
 /** Fuller directions for the cues the writer uses most; any other cue is passed through as-is. */

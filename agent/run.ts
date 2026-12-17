@@ -39,6 +39,7 @@ async function main(): Promise<void> {
   if (!EpisodeDateSchema.safeParse(date).success) throw new Error(`Bad --date ${date}`);
   const force = values.force ?? false;
   console.log(`Episode ${date}${force ? ' (forced)' : ''}, using ${describeStorage()}`);
+  logGatewayCredential();
 
   if (!force && (await findEpisode(date)) !== null) {
     console.log(`${date} is already published; nothing to do.`);
@@ -165,6 +166,24 @@ function describeCredential(env: Record<string, string | undefined>): string {
   if (env.CLAUDE_CODE_OAUTH_TOKEN) return 'CLAUDE_CODE_OAUTH_TOKEN (subscription)';
   if (env.ANTHROPIC_API_KEY) return 'ANTHROPIC_API_KEY';
   return 'the local Claude Code login';
+}
+
+/** Which credential the voices will use for AI Gateway, and how long an OIDC token has left. */
+function logGatewayCredential(env: NodeJS.ProcessEnv = process.env): void {
+  const token = env.VERCEL_OIDC_TOKEN;
+  if (env.AI_GATEWAY_API_KEY) console.log('AI Gateway: AI_GATEWAY_API_KEY');
+  else if (!token) console.warn('AI Gateway: no credential, so voicing will fail');
+  else console.log(`AI Gateway: OIDC token, ${tokenMinutesLeft(token)} min left`);
+}
+
+function tokenMinutesLeft(token: string): number | string {
+  try {
+    const payload = Buffer.from(token.split('.')[1] ?? '', 'base64url').toString();
+    const { exp } = JSON.parse(payload) as { exp: number };
+    return Math.round((exp * 1000 - Date.now()) / 60_000);
+  } catch {
+    return '?';
+  }
 }
 
 /** A tool call's input, cut short for the log. */

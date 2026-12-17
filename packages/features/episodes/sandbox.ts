@@ -1,3 +1,4 @@
+import { getVercelOidcToken } from '@vercel/oidc';
 import { Sandbox } from '@vercel/sandbox';
 import type { EpisodeRun } from './run';
 
@@ -12,13 +13,17 @@ import type { EpisodeRun } from './run';
 const SANDBOX_TIMEOUT_MS = 44 * 60 * 1_000;
 
 /** Variables the run needs, copied from the deployment into the sandbox. */
-const REQUIRED_ENV = [
-  'CLAUDE_CODE_OAUTH_TOKEN',
-  'GEMINI_API_KEY',
-  'BLOB_READ_WRITE_TOKEN',
-] as const;
-/** Variables copied when set: the storage prefix and the site's URL for the show notes. */
-const OPTIONAL_ENV = ['VERCEL_ENV', 'NEXT_PUBLIC_SITE_URL', 'VERCEL_PROJECT_PRODUCTION_URL'];
+const REQUIRED_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'BLOB_READ_WRITE_TOKEN'] as const;
+/**
+ * Variables copied when set: the storage prefix, the site's URL for the show notes, and an AI
+ * Gateway key, which the voices use instead of the OIDC token when it's there.
+ */
+const OPTIONAL_ENV = [
+  'VERCEL_ENV',
+  'NEXT_PUBLIC_SITE_URL',
+  'VERCEL_PROJECT_PRODUCTION_URL',
+  'AI_GATEWAY_API_KEY',
+];
 
 /** The sandbox's environment, or an error naming every required variable that's missing. */
 export function sandboxEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
@@ -65,7 +70,10 @@ export async function startInSandbox(run: EpisodeRun): Promise<string> {
     image: 'vercel/sandbox/node:24',
     resources: { vcpus: 2 },
     timeout: SANDBOX_TIMEOUT_MS,
-    env: sandboxEnv(),
+    // The voices go through AI Gateway, which accepts this deployment's own OIDC token. Vercel
+    // rotates it hourly, so it must last until the voicing, about twenty minutes in; agent/run.ts
+    // logs how long it has left. AI_GATEWAY_API_KEY, when set, is used instead.
+    env: { ...sandboxEnv(), VERCEL_OIDC_TOKEN: await getVercelOidcToken() },
     tags: { app: 'upvoted', date: run.date },
   });
   await sandbox.runCommand({

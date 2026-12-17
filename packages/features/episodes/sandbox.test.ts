@@ -3,13 +3,12 @@ import { repoSource, sandboxEnv } from './sandbox';
 
 const required = {
   CLAUDE_CODE_OAUTH_TOKEN: 'oauth',
-  GEMINI_API_KEY: 'gemini',
   BLOB_READ_WRITE_TOKEN: 'blob',
 };
 
 describe('sandboxEnv', () => {
   it('names every missing secret', () => {
-    expect(() => sandboxEnv({ GEMINI_API_KEY: 'gemini' })).toThrow(
+    expect(() => sandboxEnv({ VERCEL_ENV: 'preview' })).toThrow(
       /CLAUDE_CODE_OAUTH_TOKEN.*BLOB_READ_WRITE_TOKEN/,
     );
   });

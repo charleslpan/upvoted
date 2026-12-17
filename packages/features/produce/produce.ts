@@ -24,10 +24,9 @@ import { mixEpisode, voiceSegment } from '../voice';
  */
 export async function produceEpisode(draft: ScriptDraft, storyIds: number[]) {
   const saved = await saveScript(draft, storyIds);
-  const segmentKeys: string[] = [];
-  for (let index = 0; index < saved.segmentCount; index++) {
-    segmentKeys.push(await voiceSavedSegment(saved.date, index));
-  }
+  const segmentKeys = await Promise.all(
+    Array.from({ length: saved.segmentCount }, (_, index) => voiceSavedSegment(saved.date, index)),
+  );
   const audio = await mixEpisode(saved.date, segmentKeys);
   return publishSaved(saved.date, saved.stories, audio);
 }

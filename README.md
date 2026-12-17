@@ -47,12 +47,10 @@ Add these in the Vercel project's Environment Variables, for Production and Prev
 - **`CLAUDE_CODE_OAUTH_TOKEN`**: run `claude setup-token` on a machine with Claude Code, sign in
   with the Claude account whose subscription should pay for the writing, and copy the token it
   prints. It lasts a year.
-- **`GEMINI_API_KEY`**: create a key at [Google AI Studio](https://aistudio.google.com/apikey).
-  The free tier covers an episode a day; the voice step paces itself for it.
 
 The public Blob store (`BLOB_READ_WRITE_TOKEN`) and `CRON_SECRET` are already set up. The project
 builds from the repo root (Root Directory empty), where `vercel.ts` configures the Next.js site and
-the Cron Job. Use Node.js 24. Nothing uses AI Gateway, so it needs no credits.
+the Cron Job. Use Node.js 24. The voices go through AI Gateway (Gemini TTS), so it needs Gateway credits; the writing doesn't.
 
 ## Running locally
 
@@ -79,7 +77,7 @@ The cast and their voices are in `packages/lib/config.ts`:
 
 - `cast.host` and `cast.correspondents[]` each have a `name` and a `voice`, a Gemini prebuilt
   voice name such as `Kore` or `Puck`. Correspondent `i` covers story `i`.
-- `tts.model` is the Gemini API speech model, and `tts.style` the show-wide speaking style.
+- `tts.model` is the AI Gateway speech model, and `tts.style` the show-wide speaking style.
 
 Try a change on a saved script with `pnpm episode --until mix`. The cast's names and the show's
 style also appear in `agent/instructions.md`; change both together.

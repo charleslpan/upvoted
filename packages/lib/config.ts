@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /**
  * The show's settings, validated at import so a typo fails fast rather than mid-run.
- * `tts.model` is a Gemini API model id (called with `GEMINI_API_KEY`). The writer's model
+ * `tts.model` is a Vercel AI Gateway model id. The writer's model
  * is set in agent/run.ts, and its cast and style in agent/instructions.md.
  */
 
@@ -86,8 +86,8 @@ export const config: Config = ConfigSchema.parse({
     siteUrl: siteUrl(),
   },
   tts: {
-    // A Gemini API model id; 'gemini-3.8-flash-lite-tts' is the cheaper option.
-    model: 'gemini-3.8-flash-tts',
+    // An AI Gateway model id; 'google/gemini-3.8-flash-lite-tts' is the cheaper option.
+    model: 'google/gemini-3.8-flash-tts',
     style:
       'A public-radio morning news show: a measured, warm, clear anchor and well-informed ' +
       'correspondents. Conversational but composed, with crisp diction, an unhurried pace of ' +

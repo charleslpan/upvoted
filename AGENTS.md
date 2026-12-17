@@ -13,8 +13,7 @@ Vercel Cron Job starts a run in a Vercel Sandbox, where `agent/run.ts`:
    adds it to `index.json`, which the site reads.
 
 Claude runs on Charles's Claude subscription (`CLAUDE_CODE_OAUTH_TOKEN`, from `claude
-setup-token`) and Gemini on a Google AI Studio key (`GEMINI_API_KEY`). Nothing goes through
-Vercel AI Gateway, so no run needs Gateway credits.
+setup-token`); the Gemini voices go through Vercel AI Gateway, with the deployment's OIDC token.
 
 ## Layout
 
@@ -133,8 +132,8 @@ pnpm produce [--date YYYY-MM-DD] [--force]
 runs `agent/run.ts`, exactly what a sandbox runs: it picks the stories, runs Claude Code on them
 until it submits a checked script, then voices, mixes and publishes. Claude Code authenticates
 with `CLAUDE_CODE_OAUTH_TOKEN` when it's set (any API key is then ignored), or else your own
-Claude Code login on the machine. Voicing needs `GEMINI_API_KEY`, or `UPVOTED_FAKE_VOICES=1` for
-tones. `vercel link && vercel env pull` writes `.env.local` with the project's variables and
+Claude Code login on the machine. Voicing needs AI Gateway (`VERCEL_OIDC_TOKEN` from `vercel env pull`, or `AI_GATEWAY_API_KEY`),
+or `UPVOTED_FAKE_VOICES=1` for tones. `vercel link && vercel env pull` writes `.env.local` with the project's variables and
 `VERCEL_ENV=development`, so local runs keep to `preview/` in storage. Behind an HTTP proxy, set
 `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
 
@@ -199,7 +198,7 @@ fail, and a correct refactor wouldn't.
   and segment rules and `checkScript`; show notes built from HN; the storage backends and the
   `preview/` prefix; splitting segments under the TTS limits; a real ffmpeg mix (duration,
   format, loudness); publish retention, exclusion and idempotency; the triggers' auth and the
-  `force` re-run; that no other credential reaches the sandbox; and Gemini's 429 retries.
+  `force` re-run; and that no other credential reaches the sandbox.
 - Keep the suite deterministic. Steps that run in parallel may start in any order, so check
   what they produce, not the order they were called in. Fake only `Date` for time.
 - When you delete a test that was the only coverage of something that matters, replace it with
@@ -224,8 +223,9 @@ Hobby function may run (300 seconds), so both routes only start a Vercel Sandbox
 (`startInSandbox`) and answer. The sandbox (the `node:24` image, 2 vCPUs) clones this repo at the
 deployed commit (`VERCEL_GIT_COMMIT_SHA`), runs `corepack pnpm install --filter "upvoted..."` and
 then `agent/run.ts`, and stops itself after 44 minutes (Hobby's limit is 45). It gets only
-`CLAUDE_CODE_OAUTH_TOKEN`, `GEMINI_API_KEY`, `BLOB_READ_WRITE_TOKEN`, `VERCEL_ENV` and the site
-URL. Its output is in the sandbox's logs in the Vercel dashboard (tagged `app: upvoted` and the
+`CLAUDE_CODE_OAUTH_TOKEN`, `BLOB_READ_WRITE_TOKEN`, `VERCEL_ENV`, the site URL, and the
+deployment's `VERCEL_OIDC_TOKEN` for AI Gateway (rotated hourly; `AI_GATEWAY_API_KEY`, when set,
+is used instead). Its output is in the sandbox's logs in the Vercel dashboard (tagged `app: upvoted` and the
 date). Hobby includes 5 hours of sandbox CPU and 420 GB-hours of memory a month; a run is mostly
 waiting on Claude and Gemini.
 
@@ -265,16 +265,14 @@ write under `preview/` in Blob and can't touch the live episode. A run there pub
 `@upvoted/features/voice` turns a `Script` into `episode.mp3`:
 
 - **`voiceSegment(date, index, segment)`** voices one segment with `config.tts.model`, called
-  directly with `GEMINI_API_KEY` (`@ai-sdk/google`, `generateSpeech`), with the voices of the cast members in it (`segmentSpeakers`),
+  through AI Gateway (`generateSpeech`), with the voices of the cast members in it (`segmentSpeakers`),
   and `config.tts.style` as the `instructions`. The host-only intro and sign-off use Gemini's
   single-speaker mode (the lines as `text`, the host's `voice`). A story uses two-speaker mode:
   the host's and its correspondent's voices in `providerOptions.google.multiSpeakerVoiceConfig`,
   the lines as `turns`, and each line's `cue` as its `speechMetadata.style` (`styleForCue` in
   `speech.ts`). Segments longer than one call's budget (`split.ts`: about 2 minutes of audio
   and 4,000 input tokens, well inside Gemini's 8,192-token, ~10.9-minute limits) are split at
-  whole turns and joined, about eight calls an episode. For the free tier (about 3 requests a
-  minute and 10 a day), the Gemini adapter sends one request at a time, at least 21 seconds
-  apart, and retries only a 429, at most twice; any other error fails the run. Longer calls made Gemini read faster, up to 190 words
+  whole turns, voiced at once and joined. Segments are voiced in parallel. Longer calls made Gemini read faster, up to 190 words
   a minute. Each call and each segment logs its words, predicted and actual seconds, and pace. It warns when a call's audio is far from what its
   word count predicts, which is how Gemini's voice swaps and dropped lines tend to show up.
   Adapters implement `SpeechAdapter` (`gemini.ts`, and `fake.ts` for tests and dry runs).
@@ -317,7 +315,8 @@ cached by the CDN for 60 seconds. Without the token it uses the local filesystem
 - `CLAUDE_CODE_OAUTH_TOKEN`: Claude Code's credential, a one-year token from `claude setup-token`
   on Charles's Claude subscription. Needed to make episodes; locally, your own Claude Code login
   works instead.
-- `GEMINI_API_KEY`: a Google AI Studio API key, for Gemini TTS.
+- `AI_GATEWAY_API_KEY`: optional. Gateway auth for the voices; otherwise the deployment's OIDC
+  token.
 - `BLOB_READ_WRITE_TOKEN`: the Vercel Blob store. When unset, storage uses `out/`.
 - `CRON_SECRET`: guards both routes that start runs; Vercel Cron sends it.
 - `VERCEL_ENV`: set by Vercel. Anything but `production` keeps storage under `preview/`.
